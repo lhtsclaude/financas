@@ -42,6 +42,7 @@ export function merge(base, local, remote) {
     if (t.src === 'manual') return true;
     const seen = byKey.get(t.key);
     if (!seen) { byKey.set(t.key, t); return true; }
+    if (t.other) seen.other = true;
     if (!seen.cat && t.cat) { seen.cat = t.cat; if (t.note) seen.note = t.note; }
     return false;
   });

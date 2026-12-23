@@ -1,4 +1,4 @@
-import { GROUPS, classify, isAmbiguous, questions, ruleKey, summary } from './classify.js';
+import { GROUPS, canMark, classify, inheritsOther, isAmbiguous, laterParts, questions, ruleKey, summary } from './classify.js';
 import { parseAmount, read, guess, toTx, decode } from './parse.js';
 import { alreadyAdded, byDue, days, dueText, guessKind, imported, isCardBill, parseBill } from './bills.js';
 import * as sync from './sync.js';
@@ -30,6 +30,7 @@ const ICONS = {
   prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', close: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14',
   file: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3',
   lock: 'M8 11V8a4 4 0 018 0v3M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z',
+  person: 'M12 12a4 4 0 100-8 4 4 0 000 8zM5 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5',
   devices: 'M10 18H4a1 1 0 01-1-1V6a1 1 0 011-1h14a1 1 0 011 1v1M15 10h5a1 1 0 011 1v8a1 1 0 01-1 1h-5a1 1 0 01-1-1v-8a1 1 0 011-1z',
 };
 function icon(name) {
@@ -197,6 +198,7 @@ function watchIdle() {
 const lock = () => queue.then(() => state?.sync && Promise.race([syncNow(), new Promise(r => setTimeout(r, 3000))])).then(() => location.reload()); // recarregar descarta chave e dados da memória
 
 /* ---------- Tela do mês ---------- */
+const OTHERS = '@outras'; // filtro; nunca é id de grupo
 const groups = () => [...GROUPS.slice(0, -2), ...state.groups, ...GROUPS.slice(-2)];
 const groupName = id => (id ? groups().find(g => g[0] === id)?.[1] ?? 'Outros' : 'Sem grupo');
 
@@ -212,8 +214,9 @@ function groupSelect(value, props = {}, list = groups()) {
 function render() {
   const s = summary(state.tx, ref), prev = summary(state.tx, shift(ref, -1));
   const inMonth = state.tx.filter(t => t.ref === ref);
-  if (filter != null && !s.groups.some(g => g[0] === filter)) filter = null;
-  const shown = inMonth.filter(t => filter == null || ((t.cat ?? '') === filter && (t.cat || t.cents > 0))).sort((a, b) => b.date.localeCompare(a.date));
+  const theirs = inMonth.filter(t => t.other && canMark(t));
+  if (filter != null && !(filter === OTHERS ? theirs.length : s.groups.some(g => g[0] === filter))) filter = null;
+  const shown = (filter === OTHERS ? theirs : inMonth.filter(t => filter == null || (!t.other && (t.cat ?? '') === filter && (t.cat || t.cents > 0)))).sort((a, b) => b.date.localeCompare(a.date));
   const max = Math.max(1, ...s.groups.map(g => g[1]));
   const diff = s.total - prev.total;
   const asks = questions(state.tx);
@@ -240,8 +243,10 @@ function render() {
         h('div', {},
           h('h2', { className: 'soft' }, 'Gastos do mês'),
           h('p', { className: 'total num' }, brl(s.total)),
+          theirs.length > 0 && h('p', {}, h('button', { className: 'others', 'aria-pressed': String(filter === OTHERS), onclick: () => { filter = filter === OTHERS ? null : OTHERS; render(); } },
+            h('span', { className: 'num' }, `+ ${brl(s.others)}`), ' de outras pessoas'), ' ', h('span', { className: 'soft num' }, `total ${brl(s.total + s.others)}`)),
           prev.total > 0 && inMonth.length > 0 && h('p', {}, diff === 0 ? 'Igual ao mês anterior' : `${brl(Math.abs(diff))} a ${diff > 0 ? 'mais' : 'menos'} que em ${monthName(shift(ref, -1)).split(' ')[0]}`)),
-        s.income > 0 && h('div', { className: 'used' }, bar(s.total / s.income), h('p', {}, `Entraram ${brl(s.income)}. Saldo do mês: `, h('span', { className: 'num' }, brl(s.income - s.total)))))),
+        s.income > 0 && h('div', { className: 'used' }, bar(s.total / s.income), h('p', {}, `Entraram ${brl(s.income)}. Saldo do mês${theirs.length ? ', só com os seus gastos' : ''}: `, h('span', { className: 'num' }, brl(s.income - s.total)))))),
     h('div', { className: 'cols' },
       h('section', { className: 'groups' },
         s.groups.length > 0 && h('h2', {}, 'Gastos por grupo'),
@@ -253,20 +258,28 @@ function render() {
         stale ? h('p', { className: 'soft warn' }, state.lastBackup ? `Último backup em ${dm(state.lastBackup)}. Vale fazer outro.` : 'Você ainda não fez backup. Se o navegador limpar os dados, eles se perdem.') : null),
       h('div', { className: 'side' }, billsCard(), asks.length > 0 && askCard(asks)),
       shown.length > 0 && h('section', { className: 'list' },
-        h('div', { className: 'row between' }, h('h2', {}, filter == null ? 'Lançamentos' : `Lançamentos em ${groupName(filter)}`),
+        h('div', { className: 'row between' }, h('h2', {}, filter == null ? 'Lançamentos' : filter === OTHERS ? 'Lançamentos de outras pessoas' : `Lançamentos em ${groupName(filter)}`),
           filter != null && h('button', { className: 'line', onclick: () => { filter = null; render(); } }, 'Mostrar todos')),
         shown.map(txRow))));
   const now = root.querySelector('.ask input');
   if (draft && now?.dataset.q === draft.q) { now.value = draft.v; now.oninput(); if (draft.on) now.focus(); }
 }
 
+const markButton = (t, on, onclick) => h('button', { type: 'button', className: 'mark', 'aria-pressed': String(on), 'aria-label': `${t.desc} é gasto de outra pessoa`, title: on ? 'De outra pessoa. Toque para desmarcar' : 'Marcar como gasto de outra pessoa', onclick }, icon('person'));
+
+function mark(t) {
+  const on = !t.other, ids = new Set([t, ...laterParts(t, state.tx)].map(x => x.id)), more = ids.size - 1;
+  commit(s => { for (const x of s.tx) if (ids.has(x.id)) { if (on) x.other = true; else delete x.other; } },
+    (on ? 'Marcado como gasto de outra pessoa.' : 'Voltou para os seus gastos.') + (more ? ` Vale também para ${more} ${more > 1 ? 'parcelas seguintes' : 'parcela seguinte'}.` : ''));
+}
+
 function txRow(t) {
-  return h('div', { className: 'tx' },
+  return h('div', { className: 'tx' + (t.other ? ' theirs' : '') },
     h('span', { className: 'num soft date' }, dm(t.date)),
-    h('span', { className: 'd' }, t.desc, t.note && h('span', { className: 'soft' }, ` (${t.note})`)),
-    h('label', {}, groupSelect(t.cat, { className: t.cat ? '' : 'none', 'aria-label': `Grupo de ${t.desc}`, onchange: e => regroup(t, e.target.value) }, groupsFor(t.cents))),
+    h('span', { className: 'd' }, t.desc, t.note && h('span', { className: 'soft' }, ` (${t.note})`), t.other && h('span', { className: 'soft' }, ' · de outra pessoa')),
+    h('div', { className: 'g' }, h('label', {}, groupSelect(t.cat, { className: t.cat ? '' : 'none', 'aria-label': `Grupo de ${t.desc}`, onchange: e => regroup(t, e.target.value) }, groupsFor(t.cents))), (t.other || canMark(t)) && markButton(t, !!t.other, () => mark(t))),
     h('span', { className: 'num v' + (t.cents < 0 ? ' in' : '') }, (t.cents < 0 ? '+ ' : '') + brl(Math.abs(t.cents))),
-    h('button', { 'aria-label': `Excluir ${t.desc}`, title: 'Excluir', onclick: () => confirm(`Excluir "${t.desc}" de ${brl(Math.abs(t.cents))}?${t.bill ? ' Ela volta para as contas a pagar.' : ''}`) && commit(s => {
+    h('button', { className: 'x', 'aria-label': `Excluir ${t.desc}`, title: 'Excluir', onclick: () => confirm(`Excluir "${t.desc}" de ${brl(Math.abs(t.cents))}?${t.bill ? ' Ela volta para as contas a pagar.' : ''}`) && commit(s => {
       s.tx = s.tx.filter(x => x.id !== t.id);
       if (t.bill) s.bills.push(t.bill);
     }, t.bill ? 'Pagamento desfeito.' : 'Lançamento excluído.') }, icon('close')));
@@ -500,10 +513,14 @@ function preview(src) {
   const flip = h('input', { type: 'checkbox' });
   const body = h('div', { className: 'stack' }), save = h('button', { className: 'main' });
   const monthField = field('Mês da fatura (vencimento)', month);
+  const marks = new Map(); // escolhas feitas aqui sobrevivem à troca de mês ou tipo
   let rows = [];
   const update = () => {
-    const on = rows.filter(r => r.box.checked).map(r => r.t);
+    for (const r of rows) r.btn.hidden = !r.box.checked || !r.can;
+    const picked = rows.filter(r => r.box.checked), on = picked.map(r => r.t);
     const spend = on.filter(t => classify(t, state.rules)?.cat !== 'ignorar').reduce((a, t) => a + t.cents, 0);
+    const theirs = picked.filter(r => r.can && r.other), others = theirs.reduce((a, r) => a + r.t.cents, 0);
+    body.querySelector('.split').textContent = !theirs.length ? '' : kind.value === 'cartao' ? `Seus: ${brl(spend - others)}. De outras pessoas: ${brl(others)}.` : `De outras pessoas: ${brl(others)}.`;
     body.querySelector('.sum').textContent = kind.value === 'cartao'
       ? `${on.length} lançamentos, total de ${brl(spend)}. Confira com o total da fatura.`
       : `${on.length} lançamentos: saíram ${brl(on.reduce((a, t) => a + Math.max(0, t.cents), 0))} e entraram ${brl(on.reduce((a, t) => a + Math.max(0, -t.cents), 0))}.`;
@@ -516,17 +533,20 @@ function preview(src) {
     const list = toTx(raw, { kind: kind.value, ref: month.value, flip: flip.checked });
     const keys = new Set(list.map(t => t.key));
     const manual = alreadyAdded(list.filter(t => !known.has(t.key)), state.tx.filter(t => !keys.has(t.key)), !!src.today);
-    rows = list.map(t => {
+    rows = list.map((t, i) => {
       const dup = known.has(t.key), again = manual.has(t), box = h('input', { type: 'checkbox', checked: !dup && !again, onchange: update });
-      return { t, dup, again, box };
+      const r = { t, dup, again, box, can: canMark({ ...t, cat: classify(t, state.rules)?.cat }), other: marks.get(i) ?? inheritsOther(t, state.tx) };
+      r.btn = markButton(t, r.other, () => { r.other = !r.other; marks.set(i, r.other); r.btn.setAttribute('aria-pressed', String(r.other)); update(); });
+      return r;
     });
     const dups = rows.filter(r => r.dup).length;
     body.replaceChildren(...[
-      h('p', { className: 'sum' }),
+      h('p', { className: 'sum' }), h('p', { className: 'split' }),
+      rows.some(r => r.can) ? h('p', { className: 'soft' }, 'Toque no ícone de pessoa para marcar o que não é seu.') : null,
       dups ? h('p', { className: 'soft' }, `${dups} já importados ficaram desmarcados.`) : null,
       manual.size ? h('p', { className: 'soft' }, `${manual.size} com valor e data de algo que você já lançou ficaram desmarcados, para não contar duas vezes.`) : null,
-      rows.length ? h('div', { className: 'scroll' }, rows.map(({ t, box, again }) => h('label', {}, box, h('span', { className: 'num soft' }, dm(t.date)), h('span', {}, t.desc, again && h('span', { className: 'soft' }, ' (parece já lançado)')),
-        h('span', { className: 'num' + (t.cents < 0 ? ' in' : '') }, (t.cents < 0 ? '+ ' : '') + brl(Math.abs(t.cents))))))
+      rows.length ? h('div', { className: 'scroll' }, rows.map(({ t, box, again, btn }) => h('div', { className: 'item' }, h('label', {}, box, h('span', { className: 'num soft' }, dm(t.date)), h('span', {}, t.desc, again && h('span', { className: 'soft' }, ' (parece já lançado)')),
+        h('span', { className: 'num' + (t.cents < 0 ? ' in' : '') }, (t.cents < 0 ? '+ ' : '') + brl(Math.abs(t.cents)))), btn)))
         : h('p', { className: 'err' }, 'Não reconheci lançamentos neste arquivo. Tente o CSV ou OFX do banco.'),
       skipped.length ? h('details', { open: !rows.length }, h('summary', {}, `${skipped.length} linhas não lidas. Veja se falta algum gasto.`),
         h('div', { className: 'skipped' }, skipped.map(l => h('p', {}, l)))) : null].filter(Boolean));
@@ -535,7 +555,7 @@ function preview(src) {
   kind.onchange = month.onchange = flip.onchange = build;
   openDialog(h('form', { onsubmit: async e => {
     e.preventDefault(); save.disabled = true;
-    const add = rows.filter(r => r.box.checked).map(({ t, dup }) => { const c = classify(t, state.rules); return { ...t, key: dup ? `${t.key}|${crypto.randomUUID()}` : t.key, shot: src.today ? true : undefined, id: crypto.randomUUID(), cat: c?.cat ?? null, note: c?.note }; });
+    const add = rows.filter(r => r.box.checked).map(({ t, dup, can, other }) => { const c = classify(t, state.rules); return { ...t, key: dup ? `${t.key}|${crypto.randomUUID()}` : t.key, shot: src.today ? true : undefined, id: crypto.randomUUID(), cat: c?.cat ?? null, note: c?.note, other: (can && other) || undefined }; });
     const target = add.map(t => t.ref).sort().at(-1), before = ref;
     ref = target; filter = null;
     if (await commit(s => { s.tx.push(...add); }, `${add.length} lançamentos importados.`)) close(); else { ref = before; save.disabled = false; }
@@ -687,8 +707,8 @@ function exportCsv() {
   // O apóstrofo impede que a planilha execute uma descrição como fórmula.
   const q = s => '"' + String(s ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""') + '"';
   const lines = [...state.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t =>
-    [t.date, t.ref, q(t.desc), q(groupName(t.cat)), q(t.note), (t.cents / 100).toFixed(2).replace('.', ',')].join(';'));
-  download(`financas-${today()}.csv`, '\ufeff' + ['data;mes;descricao;grupo;observacao;valor', ...lines].join('\r\n'), 'text/csv');
+    [t.date, t.ref, q(t.desc), q(groupName(t.cat)), q(t.note), (t.cents / 100).toFixed(2).replace('.', ','), t.other ? 'sim' : ''].join(';'));
+  download(`financas-${today()}.csv`, '\ufeff' + ['data;mes;descricao;grupo;observacao;valor;de_outra_pessoa', ...lines].join('\r\n'), 'text/csv');
 }
 
 function restoreDialog() {

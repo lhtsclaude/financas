@@ -62,7 +62,7 @@ export function classify({ desc, src, cents }, rules = {}) {
 // Perguntas pendentes: uma por estabelecimento; casos ambíguos (Pix, marketplace) um a um.
 export function questions(tx) {
   const map = new Map();
-  for (const t of tx) if (!t.cat) {
+  for (const t of tx) if (!t.cat && !t.other) {
     const k = isAmbiguous(t.desc) ? t.id : ruleKey(t.desc, t.cents);
     if (!map.has(k)) map.set(k, []);
     map.get(k).push(t);
@@ -70,15 +70,38 @@ export function questions(tx) {
   return [...map].map(([key, items]) => ({ key, items }));
 }
 
+// Gasto de outra pessoa no cartão emprestado: other = true. Entradas de conta e o que não conta não têm dono a marcar.
+export const canMark = t => !NOT_SPENDING.has(t.cat) && (t.cents > 0 || t.src === 'cartao');
+
+// Outra parcela da mesma compra: os números andam junto com os meses das faturas. Bancos arredondam centavos entre parcelas.
+const months = r => r.slice(0, 4) * 12 + +r.slice(5, 7);
+function gap(a, b) {
+  if (!a.inst || !b.inst || a.src !== 'cartao' || b.src !== 'cartao') return 0;
+  const [i, n] = a.inst.split('/').map(Number), [j, m] = b.inst.split('/').map(Number);
+  return n === m && j - i === months(b.ref) - months(a.ref) && a.cents * b.cents > 0 && Math.abs(a.cents - b.cents) <= n && merchant(a.desc) === merchant(b.desc) ? j - i : 0;
+}
+// A parcela anterior mais recente decide. Duas compras iguais com donos diferentes: na dúvida, não marca.
+export function inheritsOther(t, tx) {
+  const past = tx.filter(x => gap(x, t) > 0), near = Math.min(...past.map(x => gap(x, t)));
+  return past.length > 0 && past.filter(x => gap(x, t) === near).every(x => x.other);
+}
+// Parcelas seguintes já importadas; um mês com duas iguais fica de fora.
+export function laterParts(t, tx) {
+  const next = tx.filter(x => gap(t, x) > 0);
+  return next.filter(x => next.filter(y => y.ref === x.ref).length === 1);
+}
+
 export function summary(tx, ref) {
   const by = new Map();
-  let income = 0, total = 0;
+  let income = 0, total = 0, others = 0;
   for (const t of tx) {
     if (t.ref !== ref) continue;
     if (t.cat === 'receita') income -= t.cents;
-    if (NOT_SPENDING.has(t.cat) || (!t.cat && t.cents < 0)) continue;
+    if (NOT_SPENDING.has(t.cat)) continue;
+    if (t.other) { others += t.cents; continue; }
+    if (!t.cat && t.cents < 0) continue;
     total += t.cents;
     by.set(t.cat ?? '', (by.get(t.cat ?? '') ?? 0) + t.cents);
   }
-  return { total, income, groups: [...by].sort((a, b) => b[1] - a[1]) };
+  return { total, income, others, groups: [...by].sort((a, b) => b[1] - a[1]) };
 }
