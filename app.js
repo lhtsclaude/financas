@@ -25,9 +25,28 @@ function h(tag, props = {}, ...kids) {
   e.append(...kids.flat().filter(x => x != null && x !== false));
   return e;
 }
+// Traços dos ícones, em uma grade de 24. SVG exige namespace próprio, que h() não usa.
+const ICONS = {
+  prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', close: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14',
+  file: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3',
+  lock: 'M8 11V8a4 4 0 018 0v3M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z',
+  devices: 'M10 18H4a1 1 0 01-1-1V6a1 1 0 011-1h14a1 1 0 011 1v1M15 10h5a1 1 0 011 1v8a1 1 0 01-1 1h-5a1 1 0 01-1-1v-8a1 1 0 011-1z',
+};
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+  for (const [k, v] of [['viewBox', '0 0 24 24'], ['class', 'icon'], ['aria-hidden', 'true']]) s.setAttribute(k, v);
+  p.setAttribute('d', ICONS[name]); s.append(p);
+  return s;
+}
+const bar = part => { const f = h('span', { className: 'fill' }); f.style.width = Math.min(100, Math.max(0, part * 100)) + '%'; return h('span', { className: 'track' }, f); };
 const field = (text, input) => h('label', {}, h('span', {}, text), input);
 let toastTimer;
-function toast(msg) { $('toast').textContent = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 6000); }
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.hidePopover?.();
+  if (msg) t.showPopover?.(); // por cima da janela aberta
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.textContent = ''; t.hidePopover?.(); }, 6000);
+}
 
 let state, key, rev, ref = today().slice(0, 7), filter = null, skip = 0, queue = Promise.resolve();
 
@@ -156,13 +175,14 @@ async function start() {
       opened();
     } catch (x) { err.textContent = x.message; go.disabled = false; pw.select(); }
   };
-  root.replaceChildren(h('div', { className: 'lock stack' },
+  root.replaceChildren(h('div', { className: 'lock' }, h('div', { className: 'stack' },
+    h('img', { src: 'icon-192.png', alt: '' }),
     h('h1', {}, rec ? 'Suas finanças estão trancadas' : 'Crie a senha do seu cofre'),
     !rec && h('p', {}, 'Ela criptografa tudo neste aparelho. Ninguém consegue recuperá-la, então guarde em um lugar seguro.'),
     h('form', { onsubmit: submit }, field(rec ? 'Senha' : 'Senha com 10 caracteres ou mais', pw), !rec && field('Repita a senha', pw2), err, go),
     !rec && h('button', { className: 'line', onclick: joinDialog }, 'Já uso em outro aparelho'),
     h('button', { className: 'line', onclick: restoreDialog }, 'Restaurar backup'),
-    rec && h('button', { className: 'bad', onclick: eraseAll }, 'Esqueci a senha: apagar tudo')));
+    rec && h('button', { className: 'bad', onclick: eraseAll }, 'Esqueci a senha: apagar tudo'))));
   if (invite && !rec) joinDialog(); else pw.focus();
 }
 
@@ -202,37 +222,40 @@ function render() {
   // Dados vindos de outro aparelho não apagam o que está sendo digitado.
   const typing = root.querySelector('.ask input'), draft = typing && { q: typing.dataset.q, v: typing.value, on: document.activeElement === typing };
   root.replaceChildren(
-    h('header', {},
-      h('div', { className: 'row' },
-        h('button', { 'aria-label': 'Mês anterior', onclick: () => { ref = shift(ref, -1); render(); } }, '‹'),
-        h('span', { className: 'month', 'aria-live': 'polite' }, monthName(ref)),
-        h('button', { 'aria-label': 'Próximo mês', onclick: () => { ref = shift(ref, 1); render(); } }, '›')),
-      h('div', { className: 'row' },
-        h('button', { className: 'main', onclick: pickFile }, 'Importar extrato ou print'),
-        h('button', { className: 'line', onclick: () => addDialog() }, 'Adicionar gasto'),
-        h('button', { onclick: dataDialog }, 'Aparelhos'),
-        h('button', { onclick: lock }, 'Bloquear')),
-      state.sync && h('p', { id: 'sync', className: 'soft', role: 'status' }, syncText)),
-    h('div', { className: 'cols' },
+    h('div', { className: 'band' },
+      h('header', {},
+        h('div', { className: 'row nav' },
+          h('button', { 'aria-label': 'Mês anterior', onclick: () => { ref = shift(ref, -1); render(); } }, icon('prev')),
+          h('span', { className: 'month', 'aria-live': 'polite' }, monthName(ref)),
+          h('button', { 'aria-label': 'Próximo mês', onclick: () => { ref = shift(ref, 1); render(); } }, icon('next'))),
+        h('div', { className: 'row' },
+          h('div', { className: 'row actions' },
+            h('button', { className: 'main', onclick: pickFile }, icon('file'), h('span', {}, 'Importar', h('span', { className: 'more' }, ' extrato ou print'))),
+            h('button', { className: 'line', onclick: () => addDialog() }, icon('plus'), 'Adicionar gasto')),
+          h('div', { className: 'row extra' },
+            h('button', { title: 'Aparelhos', onclick: dataDialog }, icon('devices'), h('span', {}, 'Aparelhos')),
+            h('button', { title: 'Bloquear', onclick: lock }, icon('lock'), h('span', {}, 'Bloquear')))),
+        state.sync && h('p', { id: 'sync', className: 'soft', role: 'status' }, syncText)),
       h('section', { className: 'hero' },
-        h('h2', { className: 'soft' }, 'Gastos do mês'),
-        h('p', { className: 'total num' }, brl(s.total)),
-        prev.total > 0 && inMonth.length > 0 && h('p', {}, diff === 0 ? 'Igual ao mês anterior' : `${brl(Math.abs(diff))} a ${diff > 0 ? 'mais' : 'menos'} que em ${monthName(shift(ref, -1)).split(' ')[0]}`),
-        s.income > 0 && h('p', {}, `Entraram ${brl(s.income)}. Saldo do mês: ${brl(s.income - s.total)}`),
-        stale ? h('p', { className: 'soft' }, state.lastBackup ? `Último backup em ${dm(state.lastBackup)}. Vale fazer outro.` : 'Você ainda não fez backup. Se o navegador limpar os dados, eles se perdem.') : null,
-        !inMonth.length && h('p', { className: 'soft' }, 'Nada neste mês. Importe um extrato em PDF, CSV ou OFX, um print, ou adicione um gasto.')),
-      h('ul', { className: 'bars' }, s.groups.map(([id, v]) => {
-          const fill = h('span', { className: 'fill' }); fill.style.width = Math.max(0, v / max * 100) + '%';
-          return h('li', {}, h('button', { 'aria-pressed': String(filter === id), onclick: () => { filter = filter === id ? null : id; render(); } },
+        h('div', {},
+          h('h2', { className: 'soft' }, 'Gastos do mês'),
+          h('p', { className: 'total num' }, brl(s.total)),
+          prev.total > 0 && inMonth.length > 0 && h('p', {}, diff === 0 ? 'Igual ao mês anterior' : `${brl(Math.abs(diff))} a ${diff > 0 ? 'mais' : 'menos'} que em ${monthName(shift(ref, -1)).split(' ')[0]}`)),
+        s.income > 0 && h('div', { className: 'used' }, bar(s.total / s.income), h('p', {}, `Entraram ${brl(s.income)}. Saldo do mês: `, h('span', { className: 'num' }, brl(s.income - s.total)))))),
+    h('div', { className: 'cols' },
+      h('section', { className: 'groups' },
+        s.groups.length > 0 && h('h2', {}, 'Gastos por grupo'),
+        s.groups.length > 0 && h('ul', { className: 'bars' }, s.groups.map(([id, v]) =>
+          h('li', {}, h('button', { 'aria-pressed': String(filter === id), onclick: () => { filter = filter === id ? null : id; render(); } },
             h('span', {}, groupName(id)), h('span', { className: 'num' }, brl(v)),
-            h('span', { className: 'num pct' }, s.total > 0 ? Math.round(v / s.total * 100) + '%' : ''),
-            h('span', { className: 'track' }, fill)));
-        })),
-      h('div', { className: 'side' }, billsCard(), asks.length > 0 && askCard(asks))),
-    shown.length ? h('section', { className: 'list' },
-      h('div', { className: 'row' }, h('h2', {}, filter == null ? 'Lançamentos' : `Lançamentos em ${groupName(filter)}`),
-        filter != null && h('button', { onclick: () => { filter = null; render(); } }, 'Mostrar todos')),
-      shown.map(txRow)) : '');
+            h('span', { className: 'num pct' }, s.total > 0 ? Math.round(v / s.total * 100) + '%' : ''), bar(v / max))))),
+        !inMonth.length && h('p', { className: 'soft' }, 'Nada neste mês. Importe um extrato em PDF, CSV ou OFX, um print, ou adicione um gasto.'),
+        stale ? h('p', { className: 'soft warn' }, state.lastBackup ? `Último backup em ${dm(state.lastBackup)}. Vale fazer outro.` : 'Você ainda não fez backup. Se o navegador limpar os dados, eles se perdem.') : null),
+      h('div', { className: 'side' }, billsCard(), asks.length > 0 && askCard(asks)),
+      shown.length > 0 && h('section', { className: 'list' },
+        h('div', { className: 'row between' }, h('h2', {}, filter == null ? 'Lançamentos' : `Lançamentos em ${groupName(filter)}`),
+          filter != null && h('button', { className: 'line', onclick: () => { filter = null; render(); } }, 'Mostrar todos')),
+        shown.map(txRow))));
   const now = root.querySelector('.ask input');
   if (draft && now?.dataset.q === draft.q) { now.value = draft.v; now.oninput(); if (draft.on) now.focus(); }
 }
@@ -241,12 +264,12 @@ function txRow(t) {
   return h('div', { className: 'tx' },
     h('span', { className: 'num soft date' }, dm(t.date)),
     h('span', { className: 'd' }, t.desc, t.note && h('span', { className: 'soft' }, ` (${t.note})`)),
-    h('label', {}, groupSelect(t.cat, { 'aria-label': `Grupo de ${t.desc}`, onchange: e => regroup(t, e.target.value) }, groupsFor(t.cents))),
+    h('label', {}, groupSelect(t.cat, { className: t.cat ? '' : 'none', 'aria-label': `Grupo de ${t.desc}`, onchange: e => regroup(t, e.target.value) }, groupsFor(t.cents))),
     h('span', { className: 'num v' + (t.cents < 0 ? ' in' : '') }, (t.cents < 0 ? '+ ' : '') + brl(Math.abs(t.cents))),
-    h('button', { className: 'bad', 'aria-label': `Excluir ${t.desc}`, title: 'Excluir', onclick: () => confirm(`Excluir "${t.desc}" de ${brl(Math.abs(t.cents))}?${t.bill ? ' Ela volta para as contas a pagar.' : ''}`) && commit(s => {
+    h('button', { 'aria-label': `Excluir ${t.desc}`, title: 'Excluir', onclick: () => confirm(`Excluir "${t.desc}" de ${brl(Math.abs(t.cents))}?${t.bill ? ' Ela volta para as contas a pagar.' : ''}`) && commit(s => {
       s.tx = s.tx.filter(x => x.id !== t.id);
       if (t.bill) s.bills.push(t.bill);
-    }, t.bill ? 'Pagamento desfeito.' : 'Lançamento excluído.') }, '✕'));
+    }, t.bill ? 'Pagamento desfeito.' : 'Lançamento excluído.') }, icon('close')));
 }
 
 /* ---------- Contas a pagar ---------- */
@@ -259,6 +282,8 @@ function billsCard() {
     !list.length ? h('p', { className: 'soft' }, 'Nenhuma conta em aberto.')
       : h('p', {}, late > 0 && h('span', { className: 'err' }, `${brl(late)} em atraso. `), soon > 0 ? `${brl(soon)} vencem até daqui a 7 dias.` : 'Nada vence nos próximos 7 dias.'),
     h('ul', {}, list.map(b => h('li', {},
+      h('span', { className: 'day' + (b.due < now ? ' late' : b.due === now ? ' today' : ''), 'aria-hidden': 'true' },
+        h('b', {}, b.due.slice(8)), new Date(b.due + 'T12:00').toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')),
       h('button', { className: 'open', 'aria-label': `Editar ${b.desc}`, onclick: () => billDialog(b) },
         h('span', {}, b.desc), h('span', { className: 'num' }, brl(b.cents)),
         h('span', { className: days(now, b.due) < 0 ? 'err' : 'soft' }, dueText(b.due, now))),

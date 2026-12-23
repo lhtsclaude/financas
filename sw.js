@@ -1,7 +1,7 @@
 // Rede primeiro (atualiza sozinho), cópia local quando não há conexão.
-const CACHE = 'financas-3'; // mude ao trocar algo em vendor/
+const CACHE = 'financas-4'; // mude ao trocar algo em vendor/ ou nesta lista
 const FILES = ['./', 'style.css', 'app.js', 'parse.js', 'classify.js', 'bills.js', 'sync.js', 'vault.js', 'manifest.webmanifest',
-  'icon-192.png', 'icon-512.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
+  'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
   'vendor/qrcode.mjs', ...['tesseract.esm.min.js', 'worker.min.js', 'tesseract-core-simd-lstm.wasm.js', 'por.traineddata.gz'].map(f => 'vendor/ocr/' + f)];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
