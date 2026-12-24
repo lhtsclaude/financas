@@ -200,7 +200,7 @@ const lock = () => queue.then(() => state?.sync && Promise.race([syncNow(), new 
 /* ---------- Tela do mês ---------- */
 const OTHERS = '@outras'; // filtro; nunca é id de grupo
 const groups = () => [...GROUPS.slice(0, -2), ...state.groups, ...GROUPS.slice(-2)];
-const groupName = id => (id ? groups().find(g => g[0] === id)?.[1] ?? 'Outros' : 'Sem grupo');
+const groupName = id => (id ? groups().find(g => g[0] === id)?.[1] ?? 'Diversos' : 'Sem grupo');
 
 // Um gasto não pode ser "dinheiro que entrou": viraria entrada negativa.
 const groupsFor = cents => groups().filter(g => cents < 0 || g[0] !== 'receita');

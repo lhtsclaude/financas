@@ -3,7 +3,7 @@ export const GROUPS = [
   ['mercado', 'Mercado'], ['restaurantes', 'Restaurantes e delivery'], ['transporte', 'Transporte'],
   ['moradia', 'Moradia e contas'], ['saude', 'Saúde'], ['educacao', 'Educação'], ['lazer', 'Lazer e viagens'],
   ['assinaturas', 'Assinaturas'], ['compras', 'Compras'], ['pessoal', 'Cuidados pessoais'], ['pets', 'Pets'],
-  ['impostos', 'Impostos e tarifas'], ['outros', 'Outros'],
+  ['impostos', 'Impostos e tarifas'], ['outros', 'Diversos'],
   ['receita', 'Dinheiro que entrou'], ['ignorar', 'Não contar'],
 ];
 export const NOT_SPENDING = new Set(['receita', 'ignorar']);
